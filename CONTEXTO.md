@@ -2,61 +2,76 @@
 
 ## 1. Stack Tecnológico
 
-- **Framework:** React 18 (actualmente como JSX artifact en Claude.ai → migrar a proyecto standalone)
-- **Estilos:** migrar a **Tailwind CSS** (actualmente inline styles puros, sin clases)
+- **Framework:** React 18 (proyecto standalone con Vite)
+- **Estilos:** Tailwind CSS via `@tailwindcss/vite`
 - **Librería Excel:** `SheetJS (xlsx)` — lectura con `new Uint8Array(e.target.result)` + `type: "array"`, escritura con `XLSX.writeFile`
-- **IA opcional:** Anthropic API `/v1/messages`, modelo `claude-sonnet-4-6`, llamada directa desde el cliente
-- **Deploy target:** Vercel
+- **Deploy:** Vercel (configurado con `vercel.json`)
 - **Sin backend** — todo el procesamiento es client-side
 
 ---
 
 ## 2. Arquitectura y Estructura
 
-- **Un solo componente:** `App` (monolítico por restricciones del artifact — al migrar, separar en componentes)
+```
+src/
+├── utils/
+│   ├── normalize.js   — normCode, compareIds, num, autoMap
+│   ├── detect.js      — UnionFind + detectDuplicates
+│   └── excel.js       — readFile, makeExcel
+├── components/
+│   ├── StepBar.jsx
+│   ├── ColumnMapper.jsx
+│   ├── SummaryCards.jsx
+│   ├── DupGroupCard.jsx   — React.memo con areEqual explícito
+│   ├── VerifyPanel.jsx
+│   └── DownloadStep.jsx
+└── App.jsx            — orquesta estado, flujo y lógica de negocio
+```
+
 - **Flujo lineal de 4 pasos** gestionado con `step` state: `upload → review → verify → download`
 - **Estado principal (todo en `App`):**
   - `rows / cols / colMap` — lista del cliente cargada y mapeo de columnas
   - `dups / singles / picks` — resultado de detección y selecciones del usuario
   - `corrected / stockData` — archivos de salida generados en `confirm()`
-  - `providerRows / providerCols / providerMap` — lista del proveedor para verificación cruzada (paso 3), con mapeo propio independiente
-- **Funciones puras clave** (extraer como utils al migrar):
+  - `providerRows / providerCols / providerMap` — lista del proveedor para verificación cruzada (paso 3)
+  - `isProcessing` — overlay de carga durante `detect()` y `confirm()`
+- **Funciones puras en `src/utils/`:**
   - `normCode(v)` — normalización de códigos
-  - `normDesc(v)` + `descSimilarity(a, b)` — similitud de descripciones
-  - `detectDuplicates(rows, colMap, useDesc, threshold)` — algoritmo Union-Find
+  - `detectDuplicates(rows, colMap)` — algoritmo Union-Find (sin parámetros de descripción)
   - `autoMap(cols)` — auto-detección de columnas por nombre
   - `compareIds(a, b)` — comparación numérica/lexicográfica de IDs
 - **Algoritmo:** Union-Find con path compression y union by rank; agrupa por `codArt` OR `codOrig` (transitivo)
 
 ---
 
-## 3. Estado Actual — Funcionalidades terminadas
+## 3. Estado Actual — Funcionalidades implementadas
 
-- ✅ Carga de archivo Excel/CSV con vista previa (5 filas)
+- ✅ Proyecto standalone Vite + React 18 + Tailwind CSS
+- ✅ Deploy configurado en Vercel (`vercel.json`)
+- ✅ Carga de archivo Excel/CSV con zona Drag & Drop (pasos 1 y 3)
 - ✅ Mapeo manual de columnas con auto-detección por nombre
-- ✅ Detección de duplicados por código artículo, código original, o ambos (Union-Find transitivo)
-- ✅ Normalización de códigos: ignora `. - /`, elimina ceros a la izquierda, uppercase
-- ✅ Filtro interno por similitud de descripción (umbral 50%, no expuesto al usuario)
+- ✅ Detección de duplicados por código artículo y/o código original (Union-Find transitivo)
+- ✅ Normalización de códigos: ignora `. - /`, elimina ceros a la izquierda, uppercase, espacios respetados
 - ✅ Tarjetas de resumen del análisis (total, grupos, duplicados, a eliminar)
 - ✅ Revisión por grupo: tabla con selección manual + badge "nuevo" en artículo de mayor ID
 - ✅ Auto-selección por ID mayor (artículo más reciente = correcto en Boxer)
-- ✅ Sugerencia IA por grupo (botón "✦ Sugerir IA" → llama a Anthropic API)
+- ✅ Overlay de procesamiento (`isProcessing`) con spinner durante detección y confirmación
+- ✅ `DupGroupCard` con `React.memo` + `areEqual` explícito — sin lag al seleccionar en listas largas
+- ✅ Callback `handlePick` estable con `useCallback` — no rompe memoización
 - ✅ Pase de deduplicación final en `confirm()` — garantiza salida idempotente
-- ✅ Descarga `Lista_Corregida.xlsx` (mismas columnas que el original, stock sumado)
-- ✅ Descarga `Carga_Stock.xlsx` (formato plantilla Boxer: Código de proveedor / Código original / Cantidad)
+- ✅ Descarga `Lista_Corregida.xlsx` (mismas columnas que el original, stock sumado al artículo conservado)
+- ✅ Descarga `Carga_Stock.xlsx` — **solo** artículos que absorbieron duplicados; `Cantidad` = stock de los eliminados exclusivamente
 - ✅ Verificación cruzada paso 3: compara lista corregida vs lista del proveedor
 - ✅ Mapeo de columnas independiente para la lista del proveedor en paso 3
-- ✅ Documentación en `.docx` generada (8 páginas)
+- ✅ Botón "← Volver a verificar" en paso 4
 
 ---
 
-## 4. Próximos Pasos / Pendientes
+## 4. Decisiones de diseño tomadas (no revertir)
 
-- 🔲 **Migración a proyecto React standalone** con Tailwind CSS (reemplazar todos los inline styles)
-- 🔲 Separar en componentes: `StepBar`, `ColumnMapper`, `DupGroupCard`, `SummaryCards`, `VerifyPanel`, `DownloadStep`
-- 🔲 Extraer funciones puras a `src/utils/` (normalización, detección, Excel I/O)
-- 🔲 Configurar deploy en Vercel
-- 🔲 (Opcional) Mover la llamada a Anthropic API a una API Route de Next.js para no exponer la key en el cliente
+- **Descripción eliminada como criterio de agrupación** — generaba falsos negativos. Los artículos se agrupan estrictamente por `codArt` OR `codOrig`. `normDesc` y `descSimilarity` fueron eliminadas.
+- **Sugerencia IA eliminada** — el botón "✦ Sugerir IA" y toda la integración con Anthropic API fueron removidos. La selección es siempre manual o por auto-selección de ID mayor.
+- **`Carga_Stock.xlsx` solo contiene stock transferido** — no incluye singles ni el stock propio del artículo conservado. `Cantidad` = suma del stock de los artículos eliminados de ese grupo.
 
 ---
 
@@ -73,24 +88,33 @@
 - Se ignoran: `. - /` (documentado en Boxer)
 - Se eliminan ceros a la izquierda (problema de Excel con códigos numéricos)
 - Los **espacios se respetan** (quitarlos generó falsos positivos en versiones anteriores — bug ya corregido)
-- Descripción usada internamente al 50% de similitud — **no exponer como opción al usuario**
+- La descripción **no se usa** en la detección — decisión firme, no revertir
 
 ### Detección
 - Algoritmo Union-Find transitivo: dos artículos son duplicados si comparten `codArt` OR `codOrig`
 - La salida de `confirm()` es **idempotente**: procesar la lista corregida no detecta nuevos duplicados
-- Grupos con descripciones muy distintas (< 50% similitud) no se agrupan aunque compartan código — evita falsos positivos
+- `detectDuplicates(rows, colMap)` — sin parámetros `useDesc` ni `descThreshold`
+
+### `Carga_Stock.xlsx` — regla de negocio estricta
+- Solo se incluyen artículos que absorbieron al menos un duplicado (`_transferredStock > 0`)
+- `Cantidad` = suma del stock de los artículos **eliminados** del grupo (no del total merged)
+- Los singles (sin duplicados) nunca aparecen en este archivo
+- En el segundo pase de deduplicación, si un candidato absorbe a otro, se suma el `_mergedStock` completo del absorbido como `_transferredStock`
 
 ### Verificación cruzada (paso 3)
 - La lista del proveedor puede tener cabeceras con cualquier nombre → siempre mostrar mapeo propio
-- Se compara por `normCode(codArt)` — no por clave compuesta — para tolerar diferencias en `codOrig` entre sistemas
+- Se compara por `normCode(codArt)` — para tolerar diferencias en `codOrig` entre sistemas
 - Mostrar dos listas separadas: artículos que sobran y artículos que faltan
 
 ### Convenciones de código
 - Leer archivos siempre con `new Uint8Array(e.target.result)` + `type: "array"` (no ArrayBuffer directo)
 - `sheet_to_json` siempre con `{ defval: "" }` para evitar `undefined` en normalización
 - `compareIds`: primero intentar comparación numérica, fallback a lexicográfica
+- `DupGroupCard`: siempre usar `areEqual` explícito en `React.memo` que compare `picked` y `groupKey`
+- `onPick` en `App`: siempre `useCallback` con dependencias vacías; firma `(groupKey, idx)`
+
+---
 
 ## 6. Referencia de implementación
-- El componente original completo está en `src/reference/detector_original.jsx`
-- La migración consiste en: separar en componentes, reemplazar inline styles por Tailwind, extraer utils
-- NO reescribir la lógica de negocio — solo refactorizar estructura y estilos
+- El componente original monolítico está en `src/reference/detector_original.jsx` (solo para referencia histórica)
+- La migración está completa — no hay inline styles, no hay lógica en el archivo de referencia activa

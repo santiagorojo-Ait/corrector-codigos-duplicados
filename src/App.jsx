@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useCallback } from "react";
 
 import { normCode, compareIds, num, autoMap } from "./utils/normalize";
 import { detectDuplicates } from "./utils/detect";
@@ -11,11 +11,50 @@ import DupGroupCard from "./components/DupGroupCard";
 import VerifyPanel from "./components/VerifyPanel";
 import DownloadStep from "./components/DownloadStep";
 
-const USE_DESC = true;
-const DESC_THRESHOLD = 0.5;
-
 const thCls = "text-left px-2 py-1.5 border-b border-gray-200 text-xs font-semibold whitespace-nowrap bg-gray-50";
 const tdCls = "px-2 py-1.5 border-b border-gray-100 text-xs overflow-hidden text-ellipsis whitespace-nowrap max-w-[200px]";
+
+function DropZone({ inputRef, onChange, title, subtitle }) {
+  const handleDrag = (e) => { e.preventDefault(); e.stopPropagation(); };
+  const handleDrop = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    inputRef.current.files = dt.files;
+    onChange({ target: inputRef.current });
+  };
+
+  return (
+    <div
+      onDragOver={handleDrag} onDragEnter={handleDrag} onDrop={handleDrop}
+      className="border-2 border-dashed border-gray-300 rounded-xl px-5 py-8 text-center mb-5 bg-gray-50 hover:border-green-600 transition-colors"
+    >
+      <p className="text-sm font-semibold mb-1">{title}</p>
+      <p className="text-xs text-gray-400 mb-4">{subtitle}</p>
+      <button
+        type="button"
+        onClick={() => inputRef.current?.click()}
+        className="rounded-lg px-5 py-2 text-sm font-semibold text-white bg-green-800 hover:bg-green-700 cursor-pointer transition-colors"
+      >
+        Seleccionar archivo
+      </button>
+      <input ref={inputRef} type="file" accept=".xlsx,.xls,.csv" onChange={onChange} className="hidden" />
+    </div>
+  );
+}
+
+function ProcessingOverlay() {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+      <div className="bg-white rounded-2xl px-10 py-8 flex flex-col items-center gap-4 shadow-xl">
+        <div className="w-10 h-10 border-4 border-green-800 border-t-transparent rounded-full animate-spin" />
+        <p className="text-sm font-semibold text-gray-700">Procesando...</p>
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
   const [step, setStep] = useState("upload");
@@ -38,10 +77,9 @@ export default function App() {
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [aiLoading, setAiLoading] = useState(null);
+  const [isProcessing, setIsProcessing] = useState(false);
 
   const fileRef = useRef(null);
-  const verifyRef = useRef(null);
 
   const mapped = colMap.codInt && colMap.codArt && colMap.codOrig && colMap.desc && colMap.stock;
   const providerMapped = providerMap.codArt && providerMap.codOrig;
@@ -67,126 +105,101 @@ export default function App() {
   function detect() {
     if (!mapped) return;
     setError("");
-    const { dups: d, singles: s } = detectDuplicates(rows, colMap, USE_DESC, DESC_THRESHOLD);
-    setDups(d); setSingles(s);
-    const auto = {};
-    for (const [k, arr] of Object.entries(d)) {
-      let newest = arr[0];
-      for (const it of arr) {
-        if (compareIds(it[colMap.codInt], newest[colMap.codInt]) > 0) newest = it;
+    setIsProcessing(true);
+    setTimeout(() => {
+      const { dups: d, singles: s } = detectDuplicates(rows, colMap);
+      const auto = {};
+      for (const [k, arr] of Object.entries(d)) {
+        let newest = arr[0];
+        for (const it of arr) {
+          if (compareIds(it[colMap.codInt], newest[colMap.codInt]) > 0) newest = it;
+        }
+        auto[k] = newest._i;
       }
-      auto[k] = newest._i;
-    }
-    setPicks(auto);
-    setStep("review");
+      setDups(d); setSingles(s); setPicks(auto);
+      setIsProcessing(false);
+      setStep("review");
+    }, 50);
   }
 
-  async function suggestWithAI(groupKey) {
-    const arr = dups[groupKey];
-    setAiLoading(groupKey);
-    const articles = arr.map((it, i) => ({
-      idx: i,
-      id: it[colMap.codInt],
-      codArt: it[colMap.codArt],
-      codOrig: it[colMap.codOrig],
-      desc: it[colMap.desc],
-      stock: it[colMap.stock],
-    }));
-    const prompt = `Sos un experto en el sistema Boxer para repuestos de autos.
-Tenés un grupo de artículos duplicados del catálogo de un proveedor.
-En Boxer, cuando el proveedor cambia el código de artículo o el código original en su lista de precios, el sistema crea un artículo nuevo. El artículo viejo queda con el precio desactualizado y el stock; el nuevo tiene los códigos actualizados pero puede tener stock 0 o no.
-El artículo correcto a conservar es generalmente el más nuevo (ID más alto, aparece al final de la lista).
-
-Artículos del grupo:
-${JSON.stringify(articles, null, 2)}
-
-Respondé SOLO con un JSON así (sin backticks, sin explicación):
-{
-  "conservar_idx": <número del índice del artículo a conservar>,
-  "razon": "<explicación breve en español de por qué ese es el correcto>"
-}`;
-    try {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "claude-sonnet-4-6",
-          max_tokens: 1000,
-          messages: [{ role: "user", content: prompt }],
-        }),
-      });
-      const data = await res.json();
-      const text = data.content?.find(b => b.type === "text")?.text ?? "";
-      const clean = text.replace(/```json|```/g, "").trim();
-      const parsed = JSON.parse(clean);
-      const chosenItem = arr[parsed.conservar_idx];
-      if (chosenItem) {
-        setPicks(p => ({ ...p, [groupKey]: chosenItem._i }));
-        setDups(prev => {
-          const next = { ...prev };
-          next[groupKey] = arr.map(it =>
-            it._i === chosenItem._i ? { ...it, _aiReason: parsed.razon } : it
-          );
-          return next;
-        });
-      }
-    } catch { /* silently fail — user can pick manually */ }
-    setAiLoading(null);
-  }
+  // Stable callback — only re-created when picks reference changes (not on every render).
+  const handlePick = useCallback((groupKey, idx) => {
+    setPicks(p => ({ ...p, [groupKey]: idx }));
+  }, []);
 
   function confirm() {
-    const candidates = [];
-    for (const s of singles) candidates.push({ ...s, _mergedStock: num(s[colMap.stock]) });
-    for (const [k, arr] of Object.entries(dups)) {
-      const keepIdx = picks[k];
-      const kept = arr.find(x => x._i === keepIdx);
-      const totalStock = arr.reduce((s, x) => s + num(x[colMap.stock]), 0);
-      candidates.push({ ...kept, _mergedStock: totalStock });
-    }
+    setIsProcessing(true);
+    setTimeout(() => {
+      const candidates = [];
 
-    const seenArt = {}, seenOrig = {};
-    const toMergeInto = new Array(candidates.length).fill(-1);
-    for (let i = 0; i < candidates.length; i++) {
-      const nArt = normCode(candidates[i][colMap.codArt]);
-      const nOrig = normCode(candidates[i][colMap.codOrig]);
-      let conflictIdx = -1;
-      if (nArt && seenArt[nArt] != null) conflictIdx = seenArt[nArt];
-      else if (nOrig && nOrig !== "0" && seenOrig[nOrig] != null) conflictIdx = seenOrig[nOrig];
-      if (conflictIdx !== -1) {
-        const existingId = candidates[conflictIdx][colMap.codInt];
-        const currentId = candidates[i][colMap.codInt];
-        if (compareIds(currentId, existingId) > 0) {
-          candidates[i]._mergedStock += candidates[conflictIdx]._mergedStock;
-          toMergeInto[conflictIdx] = i;
+      for (const s of singles) {
+        candidates.push({ ...s, _mergedStock: num(s[colMap.stock]), _transferredStock: 0 });
+      }
+
+      for (const [k, arr] of Object.entries(dups)) {
+        const keepIdx = picks[k];
+        const kept = arr.find(x => x._i === keepIdx);
+        const keptStock = num(kept[colMap.stock]);
+        const deletedStock = arr.reduce((s, x) => x._i !== keepIdx ? s + num(x[colMap.stock]) : s, 0);
+        candidates.push({
+          ...kept,
+          _mergedStock: keptStock + deletedStock,
+          _transferredStock: deletedStock,
+        });
+      }
+
+      const seenArt = {}, seenOrig = {};
+      const toMergeInto = new Array(candidates.length).fill(-1);
+
+      for (let i = 0; i < candidates.length; i++) {
+        const nArt = normCode(candidates[i][colMap.codArt]);
+        const nOrig = normCode(candidates[i][colMap.codOrig]);
+        let conflictIdx = -1;
+        if (nArt && seenArt[nArt] != null) conflictIdx = seenArt[nArt];
+        else if (nOrig && nOrig !== "0" && seenOrig[nOrig] != null) conflictIdx = seenOrig[nOrig];
+
+        if (conflictIdx !== -1) {
+          const existingId = candidates[conflictIdx][colMap.codInt];
+          const currentId = candidates[i][colMap.codInt];
+          if (compareIds(currentId, existingId) > 0) {
+            candidates[i]._transferredStock += candidates[conflictIdx]._mergedStock;
+            candidates[i]._mergedStock += candidates[conflictIdx]._mergedStock;
+            toMergeInto[conflictIdx] = i;
+            if (nArt) seenArt[nArt] = i;
+            if (nOrig && nOrig !== "0") seenOrig[nOrig] = i;
+          } else {
+            candidates[conflictIdx]._transferredStock += candidates[i]._mergedStock;
+            candidates[conflictIdx]._mergedStock += candidates[i]._mergedStock;
+            toMergeInto[i] = conflictIdx;
+          }
+        } else {
           if (nArt) seenArt[nArt] = i;
           if (nOrig && nOrig !== "0") seenOrig[nOrig] = i;
-        } else {
-          candidates[conflictIdx]._mergedStock += candidates[i]._mergedStock;
-          toMergeInto[i] = conflictIdx;
         }
-      } else {
-        if (nArt) seenArt[nArt] = i;
-        if (nOrig && nOrig !== "0") seenOrig[nOrig] = i;
       }
-    }
 
-    const result = [], stk = [];
-    for (let i = 0; i < candidates.length; i++) {
-      if (toMergeInto[i] !== -1) continue;
-      const item = { ...candidates[i] };
-      item[colMap.stock] = candidates[i]._mergedStock;
-      delete item._mergedStock; delete item._i; delete item._nArt;
-      delete item._nOrig; delete item._desc; delete item._aiReason;
-      result.push(item);
-      stk.push({
-        "Código de proveedor": item[colMap.codArt] ?? "",
-        "Código original": item[colMap.codOrig] ?? "",
-        Cantidad: candidates[i]._mergedStock,
-      });
-    }
-    result.sort((a, b) => String(a[colMap.codInt] ?? "").localeCompare(String(b[colMap.codInt] ?? "")));
-    setCorrected(result); setStockData(stk); setVerifyMsg(null);
-    setStep("verify");
+      const result = [], stk = [];
+      for (let i = 0; i < candidates.length; i++) {
+        if (toMergeInto[i] !== -1) continue;
+        const item = { ...candidates[i] };
+        item[colMap.stock] = candidates[i]._mergedStock;
+        delete item._mergedStock; delete item._transferredStock;
+        delete item._i; delete item._nArt; delete item._nOrig; delete item._desc;
+        result.push(item);
+        if (candidates[i]._transferredStock > 0) {
+          stk.push({
+            "Código de proveedor": candidates[i][colMap.codArt] ?? "",
+            "Código original": candidates[i][colMap.codOrig] ?? "",
+            Cantidad: candidates[i]._transferredStock,
+          });
+        }
+      }
+
+      result.sort((a, b) => String(a[colMap.codInt] ?? "").localeCompare(String(b[colMap.codInt] ?? "")));
+      setCorrected(result); setStockData(stk); setVerifyMsg(null);
+      setIsProcessing(false);
+      setStep("verify");
+    }, 50);
   }
 
   async function onProviderFileUpload(e) {
@@ -201,7 +214,6 @@ Respondé SOLO con un JSON así (sin backticks, sin explicación):
       setProviderMap(autoMap(pcols));
     } catch { setVerifyMsg({ ok: false, title: "No se pudo leer el archivo.", details: null }); }
     setLoading(false);
-    if (verifyRef.current) verifyRef.current.value = "";
   }
 
   function runVerify() {
@@ -253,6 +265,8 @@ Respondé SOLO con un JSON así (sin backticks, sin explicación):
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-5">
+      {isProcessing && <ProcessingOverlay />}
+
       <h1 className="text-xl font-bold mb-0.5 text-gray-900">Detector de Artículos Duplicados</h1>
       <p className="text-xs text-gray-400 mb-5">
         Boxer · Identidad = Proveedor + Cód. Artículo + Cód. Original · Normaliza{" "}
@@ -271,11 +285,12 @@ Respondé SOLO con un JSON así (sin backticks, sin explicación):
       {/* ═══ STEP 1: UPLOAD ═══ */}
       {step === "upload" && (
         <div>
-          <div className="border-2 border-dashed border-gray-300 rounded-xl px-5 py-7 text-center mb-5 bg-gray-50">
-            <p className="text-sm font-semibold mb-1">Subí el Excel de artículos del proveedor</p>
-            <p className="text-xs text-gray-400 mb-3">Código interno, código artículo, código original, descripción, stock</p>
-            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" onChange={onUpload} className="text-sm" />
-          </div>
+          <DropZone
+            inputRef={fileRef}
+            onChange={onUpload}
+            title="Subí el Excel de artículos del proveedor"
+            subtitle="Arrastrá un archivo acá o hacé clic para seleccionarlo (.xlsx, .xls, .csv)"
+          />
 
           {cols.length > 0 && (
             <ColumnMapper
@@ -327,7 +342,7 @@ Respondé SOLO con un JSON así (sin backticks, sin explicación):
             <>
               <div className="rounded-lg px-4 py-2.5 mb-3.5 bg-yellow-50 border border-yellow-300 text-sm">
                 Se preseleccionó el artículo con <strong>ID mayor</strong> como el correcto (el más reciente en Boxer).
-                Podés cambiar la selección o usar <strong>✦ Sugerir IA</strong> para que analice el grupo.
+                Podés cambiar la selección manualmente.
               </div>
 
               <div className="max-h-[540px] overflow-y-auto">
@@ -338,9 +353,7 @@ Respondé SOLO con un JSON así (sin backticks, sin explicación):
                     arr={dups[k]}
                     colMap={colMap}
                     picked={picks[k]}
-                    onPick={(gk, idx) => setPicks(p => ({ ...p, [gk]: idx }))}
-                    onSuggestAI={suggestWithAI}
-                    aiLoading={aiLoading}
+                    onPick={handlePick}
                     num={num}
                   />
                 ))}
@@ -402,7 +415,6 @@ Respondé SOLO con un JSON así (sin backticks, sin explicación):
           )}
 
           <VerifyPanel
-            verifyRef={verifyRef}
             onFileUpload={onProviderFileUpload}
             providerCols={providerCols}
             providerRows={providerRows}
@@ -434,6 +446,7 @@ Respondé SOLO con un JSON así (sin backticks, sin explicación):
           onDownloadCorrected={dlCorrected}
           onDownloadStock={dlStock}
           onReset={reset}
+          onBack={() => setStep("verify")}
         />
       )}
     </div>

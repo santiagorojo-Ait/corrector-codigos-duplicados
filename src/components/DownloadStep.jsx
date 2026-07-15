@@ -1,4 +1,4 @@
-export default function DownloadStep({ corrected, stockData, onDownloadCorrected, onDownloadStock, onReset }) {
+export default function DownloadStep({ corrected, stockData, onDownloadCorrected, onDownloadStock, onReset, onBack }) {
   return (
     <div className="text-center py-10">
       <div className="text-5xl mb-2">✅</div>
@@ -19,12 +19,20 @@ export default function DownloadStep({ corrected, stockData, onDownloadCorrected
           <span className="text-xs font-normal opacity-85">{stockData.length} entradas · formato plantilla Boxer</span>
         </button>
       </div>
-      <button
-        onClick={onReset}
-        className="mt-6 bg-transparent border-none text-green-800 font-semibold text-sm cursor-pointer underline"
-      >
-        Procesar otro archivo
-      </button>
+      <div className="flex gap-3 justify-center mt-6">
+        <button
+          onClick={onBack}
+          className="rounded-lg px-5 py-2.5 text-sm font-semibold text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 cursor-pointer transition-colors"
+        >
+          ← Volver a verificar
+        </button>
+        <button
+          onClick={onReset}
+          className="rounded-lg px-5 py-2.5 text-sm font-semibold text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 cursor-pointer transition-colors"
+        >
+          Procesar otro archivo
+        </button>
+      </div>
     </div>
   );
 }

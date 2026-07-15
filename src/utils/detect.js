@@ -1,4 +1,4 @@
-import { normCode, descSimilarity } from "./normalize";
+import { normCode } from "./normalize";
 
 class UnionFind {
   constructor(n) {
@@ -18,7 +18,7 @@ class UnionFind {
   }
 }
 
-export function detectDuplicates(rows, colMap, useDesc, descThreshold) {
+export function detectDuplicates(rows, colMap) {
   const enriched = rows.map((row, i) => ({
     ...row,
     _i: i,
@@ -38,11 +38,7 @@ export function detectDuplicates(rows, colMap, useDesc, descThreshold) {
   }
   for (const idxs of Object.values(byArt)) {
     if (idxs.length < 2) continue;
-    for (let j = 1; j < idxs.length; j++) {
-      const a = idxs[0], b = idxs[j];
-      if (!useDesc || descSimilarity(enriched[a]._desc, enriched[b]._desc) >= descThreshold)
-        uf.union(a, b);
-    }
+    for (let j = 1; j < idxs.length; j++) uf.union(idxs[0], idxs[j]);
   }
 
   const byOrig = {};
@@ -54,11 +50,7 @@ export function detectDuplicates(rows, colMap, useDesc, descThreshold) {
   }
   for (const idxs of Object.values(byOrig)) {
     if (idxs.length < 2) continue;
-    for (let j = 1; j < idxs.length; j++) {
-      const a = idxs[0], b = idxs[j];
-      if (!useDesc || descSimilarity(enriched[a]._desc, enriched[b]._desc) >= descThreshold)
-        uf.union(a, b);
-    }
+    for (let j = 1; j < idxs.length; j++) uf.union(idxs[0], idxs[j]);
   }
 
   const components = {};

@@ -5,27 +5,6 @@ export function normCode(v) {
   return s;
 }
 
-export function normDesc(v) {
-  if (v == null || v === "") return "";
-  return String(v)
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-export function descSimilarity(a, b) {
-  const wa = new Set(normDesc(a).split(" ").filter(w => w.length > 2));
-  const wb = new Set(normDesc(b).split(" ").filter(w => w.length > 2));
-  if (wa.size === 0 && wb.size === 0) return 1;
-  if (wa.size === 0 || wb.size === 0) return 0;
-  let common = 0;
-  for (const w of wa) if (wb.has(w)) common++;
-  return common / Math.max(wa.size, wb.size);
-}
-
 export function compareIds(a, b) {
   const na = parseFloat(a), nb = parseFloat(b);
   if (!isNaN(na) && !isNaN(nb)) return na - nb;
