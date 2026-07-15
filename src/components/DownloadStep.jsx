@@ -1,0 +1,30 @@
+export default function DownloadStep({ corrected, stockData, onDownloadCorrected, onDownloadStock, onReset }) {
+  return (
+    <div className="text-center py-10">
+      <div className="text-5xl mb-2">✅</div>
+      <p className="text-base font-bold text-green-800 mb-6">Archivos listos</p>
+      <div className="flex gap-4 justify-center flex-wrap">
+        <button
+          onClick={onDownloadCorrected}
+          className="rounded-xl px-7 py-4 text-sm font-bold text-white bg-green-800 hover:bg-green-700 cursor-pointer min-w-[230px] transition-colors"
+        >
+          📄 Lista corregida<br />
+          <span className="text-xs font-normal opacity-85">{corrected.length} artículos sin duplicados</span>
+        </button>
+        <button
+          onClick={onDownloadStock}
+          className="rounded-xl px-7 py-4 text-sm font-bold text-white bg-blue-700 hover:bg-blue-600 cursor-pointer min-w-[230px] transition-colors"
+        >
+          📦 Carga de stock<br />
+          <span className="text-xs font-normal opacity-85">{stockData.length} entradas · formato plantilla Boxer</span>
+        </button>
+      </div>
+      <button
+        onClick={onReset}
+        className="mt-6 bg-transparent border-none text-green-800 font-semibold text-sm cursor-pointer underline"
+      >
+        Procesar otro archivo
+      </button>
+    </div>
+  );
+}
