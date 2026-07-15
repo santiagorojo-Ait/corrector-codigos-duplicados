@@ -1,34 +1,18 @@
+import { memo } from "react";
 import { compareIds } from "../utils/normalize";
 
 const thCls = "text-left px-2 py-1.5 border-b border-gray-200 text-xs font-semibold whitespace-nowrap bg-gray-50";
 const tdCls = "px-2 py-1.5 border-b border-gray-100 text-xs";
 
-export default function DupGroupCard({ groupKey, arr, colMap, picked, onPick, onSuggestAI, aiLoading, num }) {
+function DupGroupCard({ groupKey, arr, colMap, picked, onPick, num }) {
   const totalStock = arr.reduce((s, x) => s + num(x[colMap.stock]), 0);
-  const aiReason = arr.find(it => it._aiReason)?._aiReason;
 
   return (
     <div className="rounded-lg overflow-hidden mb-3.5 border border-gray-300">
       <div className="flex justify-between items-center px-3 py-2 bg-gray-100 flex-wrap gap-1.5">
         <span className="text-xs font-bold text-gray-700">{groupKey}</span>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-gray-500">{arr.length} reg. · Stock total: {totalStock}</span>
-          <button
-            onClick={() => onSuggestAI(groupKey)}
-            disabled={aiLoading === groupKey}
-            className={`text-xs font-semibold px-2.5 py-1 rounded border border-green-800 transition-colors
-              ${aiLoading === groupKey ? "bg-gray-100 text-gray-400 cursor-default" : "bg-white text-green-800 hover:bg-green-50 cursor-pointer"}`}
-          >
-            {aiLoading === groupKey ? "Analizando..." : "✦ Sugerir IA"}
-          </button>
-        </div>
+        <span className="text-xs text-gray-500">{arr.length} reg. · Stock total: {totalStock}</span>
       </div>
-
-      {aiReason && (
-        <div className="px-3 py-1.5 bg-green-50 text-xs text-green-800 border-b border-green-200">
-          ✦ <strong>IA:</strong> {aiReason}
-        </div>
-      )}
 
       <div className="overflow-x-auto">
         <table className="w-full border-collapse">
@@ -76,3 +60,9 @@ export default function DupGroupCard({ groupKey, arr, colMap, picked, onPick, on
     </div>
   );
 }
+
+function areEqual(prev, next) {
+  return prev.picked === next.picked && prev.groupKey === next.groupKey;
+}
+
+export default memo(DupGroupCard, areEqual);
