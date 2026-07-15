@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm create *)",
+      "Bash(cd /tmp && npm create vite@latest boxer-app -- --template react 2>&1)",
+      "Bash(npm install *)",
+      "Bash(npm audit *)",
+      "Bash(npm run *)",
+      "Bash(git add *)",
+      "Bash(git commit -m 'chore: initial repo with reference artifact and context *)",
+      "Bash(git checkout *)"
+    ]
+  }
+}
